@@ -2,52 +2,38 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Get a Book Recommendation!</title>
-  <style>
-    body { font-family: Georgia, serif; background: #f6f1ea; margin: 0; color: #2b2b2b; }
-    .card { max-width: 440px; margin: 60px auto; background: #fff; padding: 32px;
-            border-radius: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.1); }
-    h1 { margin-top: 0; font-size: 26px; text-align: center; }
-    label { display: block; margin: 16px 0 6px; font-weight: bold; }
-    input, select { width: 100%; padding: 10px; font-size: 16px; box-sizing: border-box;
-                    border: 1px solid #ccc; border-radius: 6px; }
-    button { margin-top: 24px; width: 100%; padding: 12px; font-size: 16px; cursor: pointer;
-             background: #7a3b2e; color: #fff; border: none; border-radius: 6px; }
-    button:hover { background: #5e2d23; }
-    .result { margin-top: 24px; padding: 16px; background: #f6f1ea; border-radius: 8px; text-align: center; }
-    footer { margin-top: 28px; font-size: 12px; color: #888; text-align: center; }
+    <style>
+    body { text-align: center; margin-top: 60px; background-color: #ffe4ec; }
+    h1 { text-transform: uppercase; text-decoration: underline; }
   </style>
 </head>
 <body>
-  <div class="card">
-    <h1>Get a Book Recommendation!</h1>
+  <h1>Get a Book Recommendation!</h1>
 
-    <form method="post">
-      <label for="name">Your name</label>
+  <form method="post">
+    <p>
+      <label for="name">Name:</label>
       <input type="text" id="name" name="name" required value="{{ name or '' }}">
+    </p>
 
-      <label for="genre">Genre</label>
-      <select id="genre" name="genre" required>
-        <option value="" disabled {% if not genre %}selected{% endif %}>Choose a genre</option>
+    <p>
+      <label for="genre">Genre:</label>
+      <select id="genre" name="genre">
         {% for g in genres %}
           <option value="{{ g }}" {% if g == genre %}selected{% endif %}>{{ g }}</option>
         {% endfor %}
       </select>
+    </p>
 
-      <button type="submit">Find my next read</button>
-    </form>
+    <button type="submit">Find my next read</button>
+  </form>
 
-    {% if book %}
-      <div class="result">
-        <p>Hi {{ name }}! Your next read is:</p>
-        <h3>{{ book }}</h3>
-      </div>
-    {% endif %}
+  {% if book %}
+    <p>Hi {{ name }}! Your next read is: <b>{{ book }}</b></p>
+  {% endif %}
 
-    <footer>
-      Running on: {{ target }} | {{ environment }} | {{ host }}
-    </footer>
-  </div>
+  <hr>
+  <small>Running on: {{ target }} | {{ environment }} | {{ host }}</small>
 </body>
 </html>
