@@ -1,0 +1,30 @@
+pipeline {
+  agent any
+
+  parameters {
+    choice(name: 'DEPLOY_ENV', choices: ['private', 'public'],
+           description: 'Private = reachable only from this PC. Public = reachable from the network.')
+  }
+
+  stages {
+    stage('Checkout') {
+      steps { checkout scm }
+    }
+
+    stage('Build image') {
+      steps { sh 'docker build -t book-app:${BUILD_NUMBER} app' }
+    }
+
+    stage('Deploy') {
+      steps {
+        sh '''
+          docker rm -f book-app || true
+          if [ "$DEPLOY_ENV" = "public" ]; then BIND="0.0.0.0"; else BIND="127.0.0.1"; fi
+          docker run -d --name book-app -p $BIND:5050:5000 \
+            -e DEPLOY_ENV=$DEPLOY_ENV -e DEPLOY_TARGET=local-docker \
+            book-app:${BUILD_NUMBER}
+        '''
+      }
+    }
+  }
+}
