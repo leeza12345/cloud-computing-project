@@ -1,0 +1,44 @@
+require "yaml"
+
+servers = YAML.load_file(File.join(__dir__, "..", "servers.yaml"))["servers"]
+
+Vagrant.configure("2") do |config|
+  servers.each do |s|
+    config.vm.define s["name"] do |node|
+      node.vm.boot_timeout = 600
+      node.vm.box = "bento/ubuntu-24.04"
+      node.vm.hostname = s["name"]
+      node.vm.network "private_network", ip: s["ip"]
+      node.vm.network "forwarded_port", guest: 5000, host: s["app_port"]
+
+      node.vm.provider "virtualbox" do |vb|
+        vb.name = s["name"]
+        vb.memory = s["memory"]
+        vb.cpus = s["cpus"]
+        vb.gui = true
+
+      end
+
+      node.vm.provider "hyperv" do |hv|
+        hv.vmname = s["name"]
+        hv.memory = s["memory"]
+        hv.cpus = s["cpus"]
+      end
+
+      node.vm.provision "file", source: "../firewall-rules.yaml",
+                                destination: "/tmp/firewall-rules.yaml"
+      node.vm.provision "file", source: "../firewall/apply_firewall.py",
+                                destination: "/tmp/apply_firewall.py"
+
+      node.vm.provision "shell", inline: <<-SHELL
+        set -e
+        export DEBIAN_FRONTEND=noninteractive
+        apt-get update -y
+        apt-get install -y docker.io ufw python3-yaml
+        systemctl enable --now docker
+        usermod -aG docker vagrant
+        python3 /tmp/apply_firewall.py /tmp/firewall-rules.yaml
+      SHELL
+    end
+  end
+end

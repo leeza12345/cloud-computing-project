@@ -1,0 +1,7 @@
+servers:
+  - name: cloud-server-1
+    hypervisor: virtualbox
+    ip: 192.168.56.10
+    app_port: 8081
+    memory: 2048
+    cpus: 2
