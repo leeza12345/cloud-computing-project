@@ -11,4 +11,4 @@ rules:
     port: 5000
     protocol: tcp
     source: 0.0.0.0/0
-    action: deny
+    action: allow 
