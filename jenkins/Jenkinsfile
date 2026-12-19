@@ -1,9 +1,15 @@
 pipeline {
   agent any
 
+  triggers { pollSCM('H/2 * * * *') }
+
   parameters {
-    choice(name: 'DEPLOY_ENV', choices: ['private', 'public'],
-           description: 'Private = reachable only from this PC. Public = reachable from the network.')
+    choice(name: 'SERVER', choices: ['private', 'public'],
+           description: 'private = VirtualBox server. public = AWS (not connected yet)')
+    choice(name: 'FIREWALL', choices: ['allow', 'deny'],
+           description: 'Action for the book-app port (5000)')
+    choice(name: 'HYPERVISOR', choices: ['virtualbox', 'hyperv'],
+           description: 'Where the server runs')
   }
 
   stages {
@@ -11,19 +17,64 @@ pipeline {
       steps { checkout scm }
     }
 
-    stage('Build image') {
-      steps { sh 'docker build -t book-app:${BUILD_NUMBER} app' }
-    }
-
-    stage('Deploy') {
+    stage('Build and test') {
       steps {
         sh '''
-          docker rm -f book-app || true
-          if [ "$DEPLOY_ENV" = "public" ]; then BIND="0.0.0.0"; else BIND="127.0.0.1"; fi
-          docker run -d --name book-app -p $BIND:5050:5000 \
-            -e DEPLOY_ENV=$DEPLOY_ENV -e DEPLOY_TARGET=local-docker \
-            book-app:${BUILD_NUMBER}
+          docker build -t book-app-test app
+          docker run --rm book-app-test python -c "import app; print('import ok')"
         '''
+      }
+    }
+
+    stage('Pick target') {
+      steps {
+        script {
+          if (params.SERVER == 'public') {
+            unstable('Public (AWS) is not connected yet.')
+          } else if (params.HYPERVISOR == 'hyperv') {
+            unstable('No Hyper-V server is set up yet.')
+          }
+        }
+      }
+    }
+
+    stage('Deploy app') {
+      when { expression { currentBuild.currentResult == 'SUCCESS' } }
+      steps {
+        withCredentials([sshUserPrivateKey(credentialsId: 'server-ssh', keyFileVariable: 'KEY')]) {
+          sh '''
+            SSH="ssh -i $KEY -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null vagrant@host.docker.internal"
+            tar -C app -cf - . | $SSH "rm -rf ~/app && mkdir -p ~/app && tar -C ~/app -xf -"
+            $SSH "cd ~/app && sudo docker build -t book-app . && (sudo docker rm -f book-app || true) && sudo docker run -d --name book-app --restart unless-stopped --network host -e DEPLOY_ENV=private -e DEPLOY_TARGET=virtualbox book-app"
+          '''
+        }
+      }
+    }
+
+    stage('Apply firewall') {
+      when { expression { currentBuild.currentResult == 'SUCCESS' } }
+      steps {
+        withCredentials([sshUserPrivateKey(credentialsId: 'server-ssh', keyFileVariable: 'KEY')]) {
+          sh '''
+            sed -i "/name: book-app/,/action:/ s/action: .*/action: $FIREWALL/" firewall-rules.yaml
+            SSH="ssh -i $KEY -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null vagrant@host.docker.internal"
+            scp -i $KEY -P 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null firewall-rules.yaml firewall/apply_firewall.py vagrant@host.docker.internal:/tmp/
+            $SSH "sudo python3 /tmp/apply_firewall.py /tmp/firewall-rules.yaml"
+          '''
+        }
+      }
+    }
+
+    stage('Verify') {
+      when { expression { currentBuild.currentResult == 'SUCCESS' } }
+      steps {
+        withCredentials([sshUserPrivateKey(credentialsId: 'server-ssh', keyFileVariable: 'KEY')]) {
+          sh '''
+            SSH="ssh -i $KEY -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null vagrant@host.docker.internal"
+            $SSH "hostname && sudo docker ps --format '{{.Names}} {{.Status}}' && sudo ufw status numbered"
+          '''
+        }
+        echo "Connected successfully. Server: ${params.SERVER}, firewall: ${params.FIREWALL}, hypervisor: ${params.HYPERVISOR}"
       }
     }
   }
