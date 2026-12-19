@@ -5,11 +5,13 @@ pipeline {
 
   parameters {
     choice(name: 'SERVER', choices: ['private', 'public'],
-           description: 'private = VirtualBox server. public = AWS (not connected yet)')
+           description: 'private = VirtualBox server. public = AWS EC2')
     choice(name: 'FIREWALL', choices: ['allow', 'deny'],
            description: 'Action for the book-app port (5000)')
     choice(name: 'HYPERVISOR', choices: ['virtualbox', 'hyperv'],
-           description: 'Where the server runs')
+           description: 'Where the private server runs (ignored for public)')
+    string(name: 'EC2_IP', defaultValue: '',
+           description: 'EC2 public IP (terraform output public_ip). Needed for public.')
   }
 
   stages {
@@ -30,9 +32,25 @@ pipeline {
       steps {
         script {
           if (params.SERVER == 'public') {
-            unstable('Public (AWS) is not connected yet.')
-          } else if (params.HYPERVISOR == 'hyperv') {
-            unstable('No Hyper-V server is set up yet.')
+            if (!params.EC2_IP?.trim()) {
+              error('Public needs the EC2_IP parameter (run: terraform output public_ip).')
+            }
+            env.TARGET_HOST  = params.EC2_IP.trim()
+            env.TARGET_PORT  = '22'
+            env.TARGET_USER  = 'ubuntu'
+            env.TARGET_CRED  = 'aws-ssh'
+            env.TARGET_LABEL = 'aws-ec2'
+            env.TARGET_ENV   = 'public'
+          } else {
+            if (params.HYPERVISOR == 'hyperv') {
+              unstable('No Hyper-V server is set up yet.')
+            }
+            env.TARGET_HOST  = 'host.docker.internal'
+            env.TARGET_PORT  = '2222'
+            env.TARGET_USER  = 'vagrant'
+            env.TARGET_CRED  = 'server-ssh'
+            env.TARGET_LABEL = 'virtualbox'
+            env.TARGET_ENV   = 'private'
           }
         }
       }
@@ -41,11 +59,12 @@ pipeline {
     stage('Deploy app') {
       when { expression { currentBuild.currentResult == 'SUCCESS' } }
       steps {
-        withCredentials([sshUserPrivateKey(credentialsId: 'server-ssh', keyFileVariable: 'KEY')]) {
+        withCredentials([sshUserPrivateKey(credentialsId: env.TARGET_CRED, keyFileVariable: 'KEY')]) {
           sh '''
-            SSH="ssh -i $KEY -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null vagrant@host.docker.internal"
+            SSH="ssh -i $KEY -p $TARGET_PORT -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=20 $TARGET_USER@$TARGET_HOST"
+            $SSH "cloud-init status --wait || true"
             tar -C app -cf - . | $SSH "rm -rf ~/app && mkdir -p ~/app && tar -C ~/app -xf -"
-            $SSH "cd ~/app && sudo docker build -t book-app . && (sudo docker rm -f book-app || true) && sudo docker run -d --name book-app --restart unless-stopped --network host -e DEPLOY_ENV=private -e DEPLOY_TARGET=virtualbox book-app"
+            $SSH "cd ~/app && sudo docker build -t book-app . && (sudo docker rm -f book-app || true) && sudo docker run -d --name book-app --restart unless-stopped --network host -e DEPLOY_ENV=$TARGET_ENV -e DEPLOY_TARGET=$TARGET_LABEL book-app"
           '''
         }
       }
@@ -54,11 +73,11 @@ pipeline {
     stage('Apply firewall') {
       when { expression { currentBuild.currentResult == 'SUCCESS' } }
       steps {
-        withCredentials([sshUserPrivateKey(credentialsId: 'server-ssh', keyFileVariable: 'KEY')]) {
+        withCredentials([sshUserPrivateKey(credentialsId: env.TARGET_CRED, keyFileVariable: 'KEY')]) {
           sh '''
             sed -i "/name: book-app/,/action:/ s/action: .*/action: $FIREWALL/" firewall-rules.yaml
-            SSH="ssh -i $KEY -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null vagrant@host.docker.internal"
-            scp -i $KEY -P 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null firewall-rules.yaml firewall/apply_firewall.py vagrant@host.docker.internal:/tmp/
+            SSH="ssh -i $KEY -p $TARGET_PORT -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null $TARGET_USER@$TARGET_HOST"
+            scp -i $KEY -P $TARGET_PORT -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null firewall-rules.yaml firewall/apply_firewall.py $TARGET_USER@$TARGET_HOST:/tmp/
             $SSH "sudo python3 /tmp/apply_firewall.py /tmp/firewall-rules.yaml"
           '''
         }
@@ -68,13 +87,18 @@ pipeline {
     stage('Verify') {
       when { expression { currentBuild.currentResult == 'SUCCESS' } }
       steps {
-        withCredentials([sshUserPrivateKey(credentialsId: 'server-ssh', keyFileVariable: 'KEY')]) {
+        withCredentials([sshUserPrivateKey(credentialsId: env.TARGET_CRED, keyFileVariable: 'KEY')]) {
           sh '''
-            SSH="ssh -i $KEY -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null vagrant@host.docker.internal"
+            SSH="ssh -i $KEY -p $TARGET_PORT -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null $TARGET_USER@$TARGET_HOST"
             $SSH "hostname && sudo docker ps --format '{{.Names}} {{.Status}}' && sudo ufw status numbered"
           '''
         }
-        echo "Connected successfully. Server: ${params.SERVER}, firewall: ${params.FIREWALL}, hypervisor: ${params.HYPERVISOR}"
+        echo "Connected successfully. Server: ${params.SERVER}, firewall: ${params.FIREWALL}"
+        script {
+          if (params.SERVER == 'public') {
+            echo "Open: http://${env.TARGET_HOST}:5000"
+          }
+        }
       }
     }
   }

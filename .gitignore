@@ -1,2 +1,5 @@
 .vagrant/
 *.log
+terraform/.terraform/
+terraform/*.tfstate*
+terraform/aws_key
