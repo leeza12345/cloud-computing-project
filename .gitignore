@@ -1,4 +1,6 @@
 .vagrant/
+.venv/
+__pycache__/
 *.log
 terraform/.terraform/
 terraform/*.tfstate*

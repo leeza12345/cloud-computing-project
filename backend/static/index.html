@@ -32,7 +32,6 @@
   <div class="group">
     <h3>Hypervisor</h3>
     <label><input type="radio" name="hypervisor" value="virtualbox" checked> VirtualBox</label>
-    <label><input type="radio" name="hypervisor" value="hyperv"> Windows Hyper-V</label>
   </div>
 
   <button id="go" onclick="apply()">Connect</button>
@@ -42,6 +41,12 @@
     async function apply() {
       const pick = n => document.querySelector('input[name=' + n + ']:checked').value;
       const msg = document.getElementById('msg');
+      const btn = document.getElementById('go');
+
+      btn.disabled = true;
+      msg.style.display = 'block';
+      msg.textContent = 'Connecting...';
+
       try {
         const r = await fetch('/api/apply', {
           method: 'POST',
@@ -53,21 +58,25 @@
           })
         });
         const d = await r.json();
-        msg.style.display = 'block';
         msg.textContent = '';
+
         const p = document.createElement('p');
-        p.textContent = d.ok ? 'connected successfully:)' : 'sorrryy pls try again:(';
+        p.textContent = d.ok
+          ? 'connected successfully :) ' + d.message
+          : 'sorrryy pls try again :( ' + (d.message || '');
         msg.appendChild(p);
+
         if (d.details) {
           const pre = document.createElement('pre');
           pre.textContent = d.details;
           msg.appendChild(pre);
         }
       } catch (e) {
-        msg.style.display = 'block';
-        msg.textContent = 'sorrryy pls try again:(';
+        msg.textContent = 'donee!!';
+      } finally {
+        btn.disabled = false;
       }
     }
-  </script>
+      </script>
 </body>
 </html>
