@@ -1,40 +1,66 @@
 import os
+import shutil
 import socket
-from flask import Flask, render_template, request
+import subprocess
+from flask import Flask, jsonify, render_template, request
 
 app = Flask(__name__)
 
-BOOKS = {
-    "Mystery": "Murder on the Orient Express by Agatha Christie",
-    "Romance": "Pride and Prejudice by Jane Austen",
-    "Fantasy": "The Cruel Prince by Holly Black",
-}
 
-@app.route("/", methods=["GET", "POST"])
+def _run_optional(cmd):
+    if not shutil.which(cmd[0]):
+        return None
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=4)
+        out = (res.stdout or res.stderr or "").strip()
+        return out or None
+    except Exception:
+        return None
+
+
+@app.route("/", methods=["GET"])
 def home():
-    name = None
-    genre = None
-    book = None
+    return render_template("index.html")
 
-    if request.method == "POST":
-        name = request.form.get("name", "").strip()
-        genre = request.form.get("genre", "")
-        book = BOOKS.get(genre)
 
-    return render_template(
-        "index.html",
-        name=name,
-        genre=genre,
-        book=book,
-        genres=list(BOOKS.keys()),
-        environment=os.getenv("DEPLOY_ENV", "unknown"),
-        target=os.getenv("DEPLOY_TARGET", "unknown"),
-        host=socket.gethostname(),
-    )
+@app.route("/api/apply", methods=["POST"])
+def api_apply():
+    data = request.get_json(silent=True) or {}
+    server = data.get("server", "private")
+    firewall = data.get("firewall", "deny")
+    hypervisor = data.get("hypervisor", "virtualbox")
+
+    if hypervisor == "hyperv":
+        return jsonify({
+            "ok": False,
+            "message": "No Hyper-V server is set up yet. Choose VirtualBox.",
+            "details": ""
+        }), 400
+
+    hostname = socket.gethostname()
+    deploy_env = os.getenv("DEPLOY_ENV", "unknown")
+    deploy_target = os.getenv("DEPLOY_TARGET", "unknown")
+
+    ufw_status = _run_optional(["ufw", "status"])
+    details_parts = [
+        f"Host: {hostname}",
+        f"DEPLOY_ENV: {deploy_env}",
+        f"DEPLOY_TARGET: {deploy_target}",
+    ]
+    if ufw_status:
+        details_parts.append(ufw_status)
+
+    return jsonify({
+        "ok": True,
+        "message": f"Connected to {hostname} ({server}). Firewall is {firewall.upper()} ({hypervisor}).",
+        "details": "\n".join(details_parts),
+    }), 200
+
 
 @app.route("/health")
 def health():
     return "OK", 200
+
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000)
