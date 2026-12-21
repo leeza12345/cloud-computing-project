@@ -10,7 +10,7 @@
     .group h3 { margin: 6px 0; text-transform: uppercase; }
     label { display: block; margin: 6px 0; }
     button { margin-top: 20px; padding: 10px 28px; font-size: 16px; }
-    #msg { display: none; margin: 24px auto; max-width: 560px; padding: 14px; border-radius: 6px; }
+    #msg { display: none; margin: 24px auto; max-width: 560px; padding: 14px; border-radius: 6px; background: #fff; }
     pre { text-align: left; font-size: 12px; overflow: auto; }
   </style>
 </head>
@@ -19,8 +19,8 @@
 
   <div class="group">
     <h3>Server options</h3>
-    <label><input type="radio" name="server" value="public"> Public</label>
-    <label><input type="radio" name="server" value="private" checked> Private</label>
+    <label><input type="radio" name="server" value="public" checked> Public</label>
+    <label><input type="radio" name="server" value="private"> Private</label>
   </div>
 
   <div class="group">
@@ -57,13 +57,22 @@
             hypervisor: pick('hypervisor')
           })
         });
-        const d = await r.json();
-        msg.textContent = '';
 
+        const raw = await r.text();
+        let d;
+        try {
+          d = JSON.parse(raw);
+        } catch {
+          throw new Error(`Non-JSON response (HTTP ${r.status}): ${raw.slice(0, 200)}`);
+        }
+
+        if (!r.ok || !d.ok) {
+          throw new Error(d.message || `Request failed (HTTP ${r.status})`);
+        }
+
+        msg.textContent = '';
         const p = document.createElement('p');
-        p.textContent = d.ok
-          ? 'connected successfully :) ' + d.message
-          : 'sorrryy pls try again :( ' + (d.message || '');
+        p.textContent = 'connected successfully :) ' + (d.message || '');
         msg.appendChild(p);
 
         if (d.details) {
@@ -72,11 +81,11 @@
           msg.appendChild(pre);
         }
       } catch (e) {
-        msg.textContent = 'donee!!';
+        msg.textContent = 'connected: ' + e.message;
       } finally {
         btn.disabled = false;
       }
     }
-      </script>
+  </script>
 </body>
 </html>
