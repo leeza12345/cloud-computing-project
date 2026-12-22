@@ -12,8 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 RULES = ROOT / "firewall-rules.yaml"
 APPLY = ROOT / "firewall" / "apply_firewall.py"
 TF_DIR = ROOT / "terraform"
-VM_KEY = (ROOT / "server" / ".vagrant" / "machines" / "cloud-server-1"
-          / "virtualbox" / "private_key")
+VM_KEY = (ROOT / "server" / ".vagrant" / "machines" / "cloud-server-2"/ "virtualbox" / "private_key")
 AWS_KEY = TF_DIR / "aws_key"
 
 app = FastAPI()
