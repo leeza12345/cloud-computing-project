@@ -67,7 +67,7 @@ def apply(choice: Choice):
     if not key.exists():
         return {"ok": False, "message": f"SSH key not found: {key}"}
 
-    # Update the single source of truth for firewall rules
+    # doing the update of single source of truth  for firewall rules
     data = yaml.safe_load(RULES.read_text())
     for rule in data["rules"]:
         if rule["name"] == "book-app":

@@ -1,8 +1,6 @@
 pipeline {
   agent any
 
-  triggers { pollSCM('H/2 * * * *') }
-
   parameters {
     choice(name: 'SERVER', choices: ['private', 'public'],
            description: 'private = VirtualBox server. public = AWS EC2')
@@ -56,12 +54,31 @@ pipeline {
       }
     }
 
+    stage('Wait for server') {
+      when { expression { currentBuild.currentResult == 'SUCCESS' } }
+      steps {
+        withCredentials([sshUserPrivateKey(credentialsId: env.TARGET_CRED, keyFileVariable: 'KEY')]) {
+          sh '''
+            for i in $(seq 1 12); do
+              if ssh -i $KEY -p $TARGET_PORT -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=30 $TARGET_USER@$TARGET_HOST "echo ready"; then
+                exit 0
+              fi
+              echo "Server not ready (attempt $i of 12), waiting 15 seconds..."
+              sleep 15
+            done
+            echo "Server never became reachable"
+            exit 1
+          '''
+        }
+      }
+    }
+
     stage('Deploy app') {
       when { expression { currentBuild.currentResult == 'SUCCESS' } }
       steps {
         withCredentials([sshUserPrivateKey(credentialsId: env.TARGET_CRED, keyFileVariable: 'KEY')]) {
           sh '''
-            SSH="ssh -i $KEY -p $TARGET_PORT -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=20 $TARGET_USER@$TARGET_HOST"
+            SSH="ssh -i $KEY -p $TARGET_PORT -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=60 $TARGET_USER@$TARGET_HOST"
             $SSH "cloud-init status --wait || true"
             tar -C app -cf - . | $SSH "rm -rf ~/app && mkdir -p ~/app && tar -C ~/app -xf -"
             $SSH "cd ~/app && sudo docker build -t book-app . && (sudo docker rm -f book-app || true) && sudo docker run -d --name book-app --restart unless-stopped --network host -e DEPLOY_ENV=$TARGET_ENV -e DEPLOY_TARGET=$TARGET_LABEL book-app"
