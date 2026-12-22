@@ -16,7 +16,6 @@ Vagrant.configure("2") do |config|
         vb.memory = s["memory"]
         vb.cpus = s["cpus"]
         vb.gui = true
-        vb.customize ["modifyvm", :id, "--paravirtprovider", "none"]
         vb.customize ["modifyvm", :id, "--natdnshostresolver1", "on"]
       end
 
